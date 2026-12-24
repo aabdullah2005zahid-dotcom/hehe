@@ -254,7 +254,11 @@ async function play(){
     else if(e.name!=="AbortError") choose();
   }
 }
-video.onplaying=schedule;
+video.onplaying=()=>{
+  document.body.classList.add("playing");
+  schedule();
+};
+video.onpause=video.onwaiting=()=>document.body.classList.remove("playing");
 video.onloadedmetadata=setup;
 video.onerror=choose;
 picker.onchange=()=>{

@@ -7,6 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="robots" content="noindex,nofollow">
   <title>For You</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Parisienne&amp;display=swap">
   <style>
     html,body { margin:0; height:100%; background:#030410; color:white; }
     body { display:grid; place-items:center; font:16px system-ui; }
@@ -19,6 +20,27 @@
     #fullscreen[aria-pressed=false] .shrink, #fullscreen[aria-pressed=true] .expand { display:none; }
     #hint { position:fixed; z-index:1; bottom:calc(72px + env(safe-area-inset-bottom)); max-width:min(80vw,340px); padding:12px 16px; background:#20182ef5; border-radius:14px; text-align:center; }
     #hint:empty { display:none; }
+    h1,.hearts { position:fixed; inset:0; z-index:1; pointer-events:none; }
+    h1 { bottom:auto; margin:0; padding:calc(env(safe-area-inset-top) + 2.5vh) 0 5vh;
+      text-align:center; font:400 min(9vw,7vh,68px)/1.35 Armelie,Parisienne,"Segoe Script",cursive;
+      color:#ffe0ed; text-shadow:0 2px 6px #090210,0 0 17px #ff76ae88;
+      background:linear-gradient(#030410bf,transparent); }
+    h1::after { content:"♡"; display:inline-block; margin-left:.35em; font:normal .55em Georgia,serif;
+      color:#ffabc9; animation:beat 3s ease-in-out infinite; }
+    .hearts { overflow:hidden; }
+    .hearts i { position:absolute; bottom:-28px; left:var(--x); color:#ffa7ca; opacity:0;
+      font:normal 18px Georgia,serif; text-shadow:0 0 8px #ff559988;
+      animation:float-heart 10s linear var(--delay) infinite paused; }
+    .hearts i:nth-child(even) { font-size:12px; color:#ffdab8; animation-duration:13s; }
+    .playing .hearts i { animation-play-state:running; }
+    @keyframes beat { 42%,62% {transform:scale(1)} 50% {transform:scale(1.22)} }
+    @keyframes float-heart {
+      0% {transform:translateY(0) rotate(-12deg)}
+      18%,68% {opacity:.72}
+      46% {transform:translate(10px,-44vh) rotate(12deg)}
+      100% {transform:translate(-6px,-94vh) rotate(-9deg);opacity:0}
+    }
+    @media(prefers-reduced-motion:reduce) { .hearts {display:none} h1::after {animation:none} }
   </style>
   <script defer src="./render.js"></script>
 </head>
@@ -26,6 +48,12 @@
   <!-- Change this path for a different source video. -->
   <video id="source" src="./source.mp4" data-trim="0.125" playsinline loop preload="auto" hidden></video>
   <canvas aria-label="Live character video"></canvas>
+  <h1>Hyeee yee aakheee</h1>
+  <div class="hearts" aria-hidden="true">
+    <i style="--x:4%;--delay:-3s">♡</i><i style="--x:10%;--delay:-8s">♥</i>
+    <i style="--x:6%;--delay:-9s">♡</i><i style="--x:91%;--delay:-2s">♥</i>
+    <i style="--x:93%;--delay:-6s">♡</i><i style="--x:86%;--delay:-11s">♥</i>
+  </div>
   <input hidden type="file" accept="video/*">
   <button type="button">Start</button>
   <button id="fullscreen" type="button" aria-label="Enter fullscreen" title="Enter fullscreen" aria-pressed="false">
