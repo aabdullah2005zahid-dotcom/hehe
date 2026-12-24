@@ -32,38 +32,8 @@ const reduced=matchMedia("(prefers-reduced-motion: reduce)");
 // Determine the device once. Resizing a laptop window must never switch quality modes.
 const mobileDevice=matchMedia("(pointer: coarse)").matches &&
   !matchMedia("(any-pointer: fine)").matches;
-// Corresponding portrait heights. Other aspect ratios keep the same pixel budget.
-const heights=[1200,1440,1680,1920,2160,2400,2700,3000,3324]; // 3:4 up to UHD pixel count
-// Evaluate displayed animation cadence, not skipped callbacks from a 60 fps source.
-let tier=0, nextUpgrade=0, samples=0, busy=0, duration=0, stalls=0, healthy=0, slow=0;
-function resetMeasurements(){
-  samples=busy=duration=stalls=healthy=slow=0;
-}
-function adapt(time,cost,gap){
-  if(!mobileDevice) return;
-  samples++;
-  duration+=gap;
-  busy+=cost;
-  if(gap>55) stalls++;
-  if(duration<990) return;
-  const fps=1000*samples/duration;
-  const average=busy/samples;
-  // A stable lower-rate source or a single delayed frame is not overload.
-  const struggling=(fps<26 && (average>23 || stalls>=3)) ||
-                    (fps<29 && stalls>=5);
-  slow=struggling ? slow+1 : 0;
-  healthy=fps>=29 && average<22 && stalls<=1 ? healthy+1 : 0;
-  samples=busy=duration=stalls=0;
-  if(slow>=2 && tier>0){
-    tier--;
-    nextUpgrade=time+8000;
-  } else if(healthy>=2 && tier<heights.length-1 && time>=nextUpgrade){
-    tier++;
-    nextUpgrade=time+2000;
-  } else return;
-  resetMeasurements();
-  output=null;
-}
+// Fixed pixel counts, preserving the visible video's aspect ratio.
+const renderPixels=mobileDevice ? 900*1200 : 1800*2400;
 let lastPaint=-Infinity;
 const stars=Array.from({length:84},(_,i)=>({
   side:i%2?1:-1, edge:Math.random(), y:Math.random(),
@@ -119,7 +89,7 @@ function resizeGrid(){
   const trim=localURL ? 0 : Math.round(h*Number(video.dataset.trim || 0));
   const visibleHeight=h-2*trim;
   crop=[0,trim,w,visibleHeight];
-  const scale=heights[mobileDevice ? tier : heights.length-1]*Math.sqrt(.75/(w*visibleHeight));
+  const scale=Math.sqrt(renderPixels/(w*visibleHeight));
   const width=Math.max(1,Math.round(w*scale));
   const height=Math.max(1,Math.round(visibleHeight*scale));
   sample.width=Math.max(1,Math.ceil(width/W));
@@ -142,9 +112,6 @@ function resizeGrid(){
   last=-1;
 }
 function setup(){
-  tier=mobileDevice ? 0 : heights.length-1;
-  nextUpgrade=performance.now()+2600;
-  resetMeasurements();
   lastPaint=-Infinity;
   resizeGrid();
 }
@@ -232,14 +199,7 @@ function frame(time,metadata){
   const interval=mobileDevice ? 1000/30-4 : 0;
   if(video.readyState>=2 && last!==stamp && elapsed>=interval){
     try {
-      const begin=performance.now();
-      const gap=time-lastPaint;
-      // Exclude the introductory zoom, grid allocation and interruptions.
-      const measuring=mobileDevice && output!=null && !document.hidden && !video.seeking &&
-        stamp>=2.65 && gap>0 && gap<250;
       render(time);
-      if(measuring) adapt(time,performance.now()-begin,gap);
-      else if(mobileDevice) resetMeasurements();
       last=stamp;
       lastPaint=time;
     }
