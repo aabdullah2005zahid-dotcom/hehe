@@ -32,28 +32,33 @@ const reduced=matchMedia("(prefers-reduced-motion: reduce)");
 const mobile=matchMedia("(pointer: coarse), (max-width: 760px)");
 // Corresponding portrait heights. Other aspect ratios keep the same pixel budget.
 const heights=[1200,1440,1680,1920,2160,2400,2700,3000,3324]; // 3:4 up to UHD pixel count
-let tier=0, previousPresented, nextUpgrade=0, samples=0, busy=0, missed=0, healthy=0;
+// Evaluate displayed animation cadence, not skipped callbacks from a 60 fps source.
+let tier=0, nextUpgrade=0, samples=0, busy=0, duration=0, stalls=0, healthy=0, slow=0;
 function resetMeasurements(){
-  samples=busy=missed=healthy=0;
-  previousPresented=undefined;
+  samples=busy=duration=stalls=healthy=slow=0;
 }
-function adapt(time,cost,late){
+function adapt(time,cost,gap){
+  samples++;
+  duration+=gap;
   busy+=cost;
-  missed+=Number(late);
-  if(++samples<15) return;
+  if(gap>55) stalls++;
+  if(duration<990) return;
+  const fps=1000*samples/duration;
   const average=busy/samples;
-  const overloaded=average>25 || missed>=3;
-  healthy=average<15 && missed===0 ? healthy+1 : 0;
-  samples=busy=missed=0;
-  if(overloaded && tier>0){
+  // A stable lower-rate source or a single delayed frame is not overload.
+  const struggling=(fps<26 && (average>23 || stalls>=3)) ||
+                    (fps<29 && stalls>=5);
+  slow=struggling ? slow+1 : 0;
+  healthy=fps>=29 && average<22 && stalls<=1 ? healthy+1 : 0;
+  samples=busy=duration=stalls=0;
+  if(slow>=2 && tier>0){
     tier--;
     nextUpgrade=time+8000;
-  } else if(healthy>=4 && tier<heights.length-1 && time>=nextUpgrade){
+  } else if(healthy>=2 && tier<heights.length-1 && time>=nextUpgrade){
     tier++;
     nextUpgrade=time+2000;
   } else return;
   resetMeasurements();
-  // Rebuild just before painting, so there is no blank frame between sizes.
   output=null;
 }
 let lastPaint=-Infinity;
@@ -130,7 +135,7 @@ function resizeGrid(){
   last=-1;
 }
 function setup(){
-  tier=0;
+  tier=mobile.matches ? 0 : 5;
   nextUpgrade=performance.now()+2600;
   resetMeasurements();
   lastPaint=-Infinity;
@@ -215,8 +220,6 @@ function schedule(){
 function frame(time,metadata){
   pending=false;
   if(video.paused) return;
-  const skipped=metadata?.presentedFrames>previousPresented+1;
-  previousPresented=metadata?.presentedFrames;
   const stamp=metadata?.mediaTime ?? video.currentTime;
   const elapsed=metadata && stamp>=last ? (stamp-last)*1000 : time-lastPaint;
   const interval=mobile.matches ? 1000/30-4 : 0;
@@ -224,9 +227,11 @@ function frame(time,metadata){
     try {
       const begin=performance.now();
       const gap=time-lastPaint;
-      const measuring=output!==null && !document.hidden && gap<250;
+      // Exclude the introductory zoom, grid allocation and interruptions.
+      const measuring=output!=null && !document.hidden && !video.seeking &&
+        stamp>=2.65 && gap>0 && gap<250;
       render(time);
-      if(measuring) adapt(time,performance.now()-begin,skipped || (!metadata && gap>55));
+      if(measuring) adapt(time,performance.now()-begin,gap);
       else resetMeasurements();
       last=stamp;
       lastPaint=time;
