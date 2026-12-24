@@ -269,7 +269,42 @@ canvas.onclick=()=>{
   if(button.hidden) video.paused ? play() : video.pause();
 };
 document.onkeydown=e=>{
+  if(e.target===fullButton && e.code==="Space") return;
   if(e.key.toLowerCase()==="o") picker.click();
   if(e.code==="Space" && button.hidden){e.preventDefault();canvas.click();}
 };
 promptUser("Start",play);
+
+const fullButton=document.getElementById("fullscreen");
+const hint=document.getElementById("hint");
+let hintTimer;
+function inFullscreen(){
+  return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+}
+function syncFullscreen(){
+  const active=inFullscreen();
+  fullButton.title=active ? "Exit fullscreen" : "Enter fullscreen";
+  fullButton.setAttribute("aria-label",fullButton.title);
+  fullButton.setAttribute("aria-pressed",String(active));
+  hint.textContent="";
+}
+document.addEventListener("fullscreenchange",syncFullscreen);
+document.addEventListener("webkitfullscreenchange",syncFullscreen);
+fullButton.onclick=async()=>{
+  const root=document.documentElement;
+  try {
+    if(inFullscreen()){
+      await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    } else {
+      // Keep the ASCII canvas, glitter and controls together in fullscreen.
+      await (root.requestFullscreen || root.webkitRequestFullscreen).call(root);
+    }
+    syncFullscreen();
+  } catch {
+    hint.textContent=/iPhone|iPad|iPod/.test(navigator.userAgent)
+      ? "For more screen space, open this page in Safari, tap Share, then Add to Home Screen and open the saved icon."
+      : "Fullscreen is unavailable here. Try opening the link directly in your browser.";
+    clearTimeout(hintTimer);
+    hintTimer=setTimeout(()=>{hint.textContent="";},7000);
+  }
+};
