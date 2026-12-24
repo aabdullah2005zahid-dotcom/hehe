@@ -31,7 +31,7 @@ const glow=glitter.getContext("2d");
 const reduced=matchMedia("(prefers-reduced-motion: reduce)");
 const mobile=matchMedia("(pointer: coarse), (max-width: 760px)");
 // Corresponding portrait heights. Other aspect ratios keep the same pixel budget.
-const heights=[1200,1440,1680,1920,2160,2400];
+const heights=[1200,1440,1680,1920,2160,2400,2700,3000,3324]; // 3:4 up to UHD pixel count
 let tier=0, previousPresented, nextUpgrade=0, samples=0, busy=0, missed=0, healthy=0;
 function resetMeasurements(){
   samples=busy=missed=healthy=0;
