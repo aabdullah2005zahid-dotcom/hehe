@@ -29,6 +29,8 @@ glitter.style.cssText="pointer-events:none;object-fit:fill";
 canvas.after(glitter);
 const glow=glitter.getContext("2d");
 const reduced=matchMedia("(prefers-reduced-motion: reduce)");
+const mobile=matchMedia("(pointer: coarse), (max-width: 760px)");
+let quality=1, slowFrames=0, lastPaint=-Infinity;
 const stars=Array.from({length:84},(_,i)=>({
   side:i%2?1:-1, edge:Math.random(), y:Math.random(),
   phase:Math.random(), speed:0.12+Math.random()*.16,
@@ -42,7 +44,8 @@ function drawGlitter(t,reveal){
   const half=Math.min(w,h*canvas.width/canvas.height)/2;
   const unit=Math.min(w,h)/600;
   glow.globalCompositeOperation="lighter";
-  for(const s of stars){
+  for(let index=0;index<(mobile.matches?36:stars.length);index++){
+    const s=stars[index];
     const phase=(s.phase+t*s.speed)%1;
     const pulse=Math.sin(Math.PI*phase)**3;
     if(pulse<.04) continue;
@@ -75,7 +78,7 @@ function resizeGrid(){
   const w=video.videoWidth, h=video.videoHeight;
   if(!w || !h) return;
   const vw=canvas.clientWidth || innerWidth, vh=canvas.clientHeight || innerHeight;
-  const density=Math.min(2,devicePixelRatio,2048/Math.max(vw,vh));
+  const density=Math.min(mobile.matches?1.2:2,devicePixelRatio,2048/Math.max(vw,vh));
   glitter.width=Math.round(vw*density);
   glitter.height=Math.round(vh*density);
   // Remove the top and bottom mattes in the supplied clip before fitting.
@@ -83,8 +86,10 @@ function resizeGrid(){
   const visibleHeight=h-2*trim;
   crop=[0,trim,w,visibleHeight];
   const fit=Math.min(vw/w,vh/visibleHeight);
-  const scale=Math.min(Math.max(2.4,fit*devicePixelRatio),
-                       Math.sqrt(4200000/(w*visibleHeight)));
+  // Budget for the displayed area instead of upscaling every phone to 4 MP.
+  const scale=quality*(mobile.matches
+    ? Math.min(fit*Math.min(devicePixelRatio,2),Math.sqrt(850000/(w*visibleHeight)))
+    : Math.min(Math.max(2.4,fit*devicePixelRatio),Math.sqrt(4200000/(w*visibleHeight))));
   sample.width=Math.max(1,Math.round(w*scale/W));
   sample.height=Math.max(1,Math.round(visibleHeight*scale/H));
   reader.imageSmoothingQuality="high";
@@ -100,6 +105,9 @@ function resizeGrid(){
   last=-1;
 }
 function setup(){
+  quality=1;
+  slowFrames=0;
+  lastPaint=-Infinity;
   resizeGrid();
 }
 window.addEventListener("resize",()=>{
@@ -108,7 +116,7 @@ window.addEventListener("resize",()=>{
 });
 
 function render(time){
-  if(!output) setup();
+  if(!output) resizeGrid();
   const elapsed=reduced.matches ? 3 : video.currentTime;
   const reveal=Math.min(1,elapsed/2.65);
   const cols=sample.width, rows=sample.height;
@@ -175,13 +183,30 @@ function choose(){ promptUser("Choose a local video",()=>picker.click()); }
 function schedule(){
   if(pending || video.paused) return;
   pending=true;
-  requestAnimationFrame(frame);
+  if(video.requestVideoFrameCallback) video.requestVideoFrameCallback(frame);
+  else requestAnimationFrame(frame);
 }
-function frame(time){
+function frame(time,metadata){
   pending=false;
   if(video.paused) return;
-  if(video.readyState>=2 && last!==video.currentTime){
-    try { render(time); last=video.currentTime; }
+  const stamp=metadata?.mediaTime ?? video.currentTime;
+  const elapsed=metadata && stamp>=last ? (stamp-last)*1000 : time-lastPaint;
+  const interval=mobile.matches ? 1000/30-4 : 0;
+  if(video.readyState>=2 && last!==stamp && elapsed>=interval){
+    try {
+      const begin=performance.now();
+      render(time);
+      last=stamp;
+      lastPaint=time;
+      if(mobile.matches && quality>.7){
+        slowFrames=Math.max(0,slowFrames+(performance.now()-begin>24 ? 1 : -1));
+        if(slowFrames>=6){
+          quality*=.82;
+          slowFrames=0;
+          output=null;
+        }
+      }
+    }
     catch(error){
       video.pause();
       console.error(error);
@@ -220,5 +245,3 @@ document.onkeydown=e=>{
   if(e.code==="Space" && button.hidden){e.preventDefault();canvas.click();}
 };
 promptUser("Start",play);
-
-
