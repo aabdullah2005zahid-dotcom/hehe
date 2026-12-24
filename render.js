@@ -30,7 +30,7 @@ canvas.after(glitter);
 const glow=glitter.getContext("2d");
 const reduced=matchMedia("(prefers-reduced-motion: reduce)");
 const mobile=matchMedia("(pointer: coarse), (max-width: 760px)");
-const budgets=[336000,560000,850000,1250000,1850000,2750000,4200000];
+const budgets=[363000,605000,918000,1350000,2000000,2970000,4536000];
 let tier=2, ceiling=2, lastPaint=-Infinity, previousFrame;
 let samples=0, misses=0, cost=0, healthy=0, upgradeAfter=0;
 function resetStats(){
@@ -112,7 +112,7 @@ function resizeGrid(){
   crop=[0,trim,w,visibleHeight];
   const fit=Math.min(vw/w,vh/visibleHeight);
   const area=w*visibleHeight;
-  const limit=Math.min(4200000,area*(fit*devicePixelRatio*1.25)**2);
+  const limit=Math.min(budgets[budgets.length-1],area*(fit*devicePixelRatio*1.30)**2);
   ceiling=budgets.findIndex(b=>b>=limit);
   tier=Math.min(tier,ceiling);
   const scale=mobile.matches
