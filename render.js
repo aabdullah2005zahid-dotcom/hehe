@@ -22,6 +22,31 @@ const levels = Uint8Array.from({length:256}, (_,i) =>
 let output, delays, last, localURL, pending=false;
 const arrival=.66;
 
+// Cache only the visible strokes at each zoom step before playback.
+let stamps, stride, packed;
+function buildStamps(width){
+  if(stride===width) return;
+  stride=width;
+  stamps=Array.from({length:32},(_,step)=>{
+    const size=1+step/10;
+    const w=Math.round(W*size), h=Math.round(H*size);
+    return Array.from(ramp,(_,level)=>{
+      const offsets=[],masks=[];
+      for(let y=0;y<h;y++){
+        const line=(Math.floor(y/size)*glyphs.width+level*W)*4+3;
+        for(let x=0;x<w;x++){
+          const mask=atlas[line+4*Math.floor(x/size)];
+          if(mask){
+            offsets.push((y*width+x)*4);
+            masks.push(mask);
+          }
+        }
+      }
+      return {offsets:Int32Array.from(offsets),masks:Uint8Array.from(masks),w,h};
+    });
+  });
+}
+
 // Keep the glitter separate from the character grid so it can spill into the margins.
 const glitter=document.createElement("canvas");
 glitter.setAttribute("aria-hidden","true");
@@ -103,6 +128,8 @@ function resizeGrid(){
   const topGap=Math.max(0,(vh-vw*height/width)/2);
   const titleSpace=topGap>=48 ? topGap : Math.min(100,Math.max(50,vh*.13));
   document.documentElement.style.setProperty("--title-space",titleSpace+"px");
+  packed=new Uint32Array(output.data.buffer);
+  buildStamps(output.width);
   output.data.fill(255);
   delays=Float32Array.from({length:sample.width*sample.height},(_,i)=>{
     const x=(i%sample.width+.5)/sample.width-.5;
@@ -128,11 +155,7 @@ function render(time){
   reader.drawImage(video,...crop,0,0,cols,rows);
   const pixels=reader.getImageData(0,0,cols,rows).data;
   const dst=output.data;
-  // Clear once so flying characters can overlap neighboring cells.
-  if(reveal<1){
-    dst.set([3,4,16,255]);
-    for(let n=4;n<dst.length;n*=2) dst.copyWithin(n,0,n);
-  }
+  if(reveal<1) packed.fill(0xff100403);
   for(let i=0;i<delays.length;i++){
     const age=elapsed-delays[i];
     if(age<0) continue;
@@ -144,23 +167,19 @@ function render(time){
     if(age<arrival){
       if(!level) continue;
       const t=age/arrival, depth=(1-t)**3;
-      const size=1+3.6*depth;
+      const shape=stamps[Math.round(depth*31)][level];
       const col=i%cols, row=i/cols|0;
-      const x0=Math.round((col+.5-size/2)*W+(col-cols/2)*W*.22*depth);
-      const y0=Math.round((row+.5-size/2)*H+(row-rows/2)*H*.22*depth);
-      const opacity=Math.min(1,t*5)/size;
-      const right=Math.min(output.width,x0+Math.round(W*size));
-      const bottom=Math.min(output.height,y0+Math.round(H*size));
-      for(let y=Math.max(0,y0);y<bottom;y++){
-        const line=(Math.floor((y-y0)/size)*glyphs.width+level*W)*4+3;
-        for(let x=Math.max(0,x0);x<right;x++){
-          const a=atlas[line+4*Math.floor((x-x0)/size)]*opacity;
-          if(!a) continue;
-          const p=(y*output.width+x)*4;
-          dst[p]=Math.max(dst[p],3+red*a);
-          dst[p+1]=Math.max(dst[p+1],4+green*a);
-          dst[p+2]=Math.max(dst[p+2],16+blue*a);
-        }
+      const x0=Math.round((col+.5)*W-shape.w/2+(col-cols/2)*W*.22*depth);
+      const y0=Math.round((row+.5)*H-shape.h/2+(row-rows/2)*H*.22*depth);
+      if(x0<0 || y0<0 || x0+shape.w>output.width || y0+shape.h>output.height) continue;
+      const opacity=Math.min(1,t*5)/(1+3.1*depth);
+      const base=(y0*output.width+x0)*4;
+      const {offsets,masks}=shape;
+      for(let k=0;k<offsets.length;k++){
+        const pos=base+offsets[k], a=masks[k]*opacity;
+        dst[pos]=3+red*a;
+        dst[pos+1]=4+green*a;
+        dst[pos+2]=16+blue*a;
       }
       continue;
     }
@@ -196,7 +215,7 @@ function frame(time,metadata){
   if(video.paused) return;
   const stamp=metadata?.mediaTime ?? video.currentTime;
   const elapsed=metadata && stamp>=last ? (stamp-last)*1000 : time-lastPaint;
-  const interval=mobileDevice ? 1000/30-4 : 0;
+  const interval=mobileDevice || stamp<2.65 ? 1000/30-4 : 0;
   if(video.readyState>=2 && last!==stamp && elapsed>=interval){
     try {
       render(time);
