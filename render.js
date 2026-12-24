@@ -30,7 +30,32 @@ canvas.after(glitter);
 const glow=glitter.getContext("2d");
 const reduced=matchMedia("(prefers-reduced-motion: reduce)");
 const mobile=matchMedia("(pointer: coarse), (max-width: 760px)");
-let quality=1, slowFrames=0, lastPaint=-Infinity;
+const budgets=[300000,510000,850000,1250000,1850000,2750000,4200000];
+let tier=2, ceiling=2, lastPaint=-Infinity, previousFrame;
+let samples=0, misses=0, cost=0, healthy=0, upgradeAfter=0;
+function resetStats(){
+  samples=misses=cost=healthy=0;
+  previousFrame=undefined;
+}
+function tune(ms,missed,time){
+  cost+=ms;
+  misses+=Number(missed);
+  if(++samples<15) return;
+  const average=cost/samples;
+  const overloaded=average>25 || misses>=3;
+  const spare=average<15 && misses===0;
+  samples=misses=cost=0;
+  healthy=spare ? healthy+1 : 0;
+  // Back off quickly, but require sustained headroom before adding detail.
+  if(overloaded && tier>0){
+    tier--;
+    upgradeAfter=time+4000;
+  } else if(healthy>=4 && tier<ceiling && time>=upgradeAfter && video.currentTime>=2.65){
+    tier++;
+  } else return;
+  resetStats();
+  output=null;
+}
 const stars=Array.from({length:84},(_,i)=>({
   side:i%2?1:-1, edge:Math.random(), y:Math.random(),
   phase:Math.random(), speed:0.12+Math.random()*.16,
@@ -86,10 +111,13 @@ function resizeGrid(){
   const visibleHeight=h-2*trim;
   crop=[0,trim,w,visibleHeight];
   const fit=Math.min(vw/w,vh/visibleHeight);
-  // Budget for the displayed area instead of upscaling every phone to 4 MP.
-  const scale=quality*(mobile.matches
-    ? Math.min(fit*Math.min(devicePixelRatio,2),Math.sqrt(850000/(w*visibleHeight)))
-    : Math.min(Math.max(2.4,fit*devicePixelRatio),Math.sqrt(4200000/(w*visibleHeight))));
+  const area=w*visibleHeight;
+  const limit=Math.min(4200000,area*(fit*devicePixelRatio*1.25)**2);
+  ceiling=budgets.findIndex(b=>b>=limit);
+  tier=Math.min(tier,ceiling);
+  const scale=mobile.matches
+    ? Math.sqrt(Math.min(limit,budgets[tier])/area)
+    : Math.min(Math.max(2.4,fit*devicePixelRatio),Math.sqrt(4200000/area));
   sample.width=Math.max(1,Math.round(w*scale/W));
   sample.height=Math.max(1,Math.round(visibleHeight*scale/H));
   reader.imageSmoothingQuality="high";
@@ -105,8 +133,9 @@ function resizeGrid(){
   last=-1;
 }
 function setup(){
-  quality=1;
-  slowFrames=0;
+  tier=2;
+  upgradeAfter=0;
+  resetStats();
   lastPaint=-Infinity;
   resizeGrid();
 }
@@ -189,6 +218,8 @@ function schedule(){
 function frame(time,metadata){
   pending=false;
   if(video.paused) return;
+  const missed=metadata?.presentedFrames>previousFrame+1;
+  previousFrame=metadata?.presentedFrames;
   const stamp=metadata?.mediaTime ?? video.currentTime;
   const elapsed=metadata && stamp>=last ? (stamp-last)*1000 : time-lastPaint;
   const interval=mobile.matches ? 1000/30-4 : 0;
@@ -196,15 +227,12 @@ function frame(time,metadata){
     try {
       const begin=performance.now();
       render(time);
+      const gap=time-lastPaint;
       last=stamp;
       lastPaint=time;
-      if(mobile.matches && quality>.7){
-        slowFrames=Math.max(0,slowFrames+(performance.now()-begin>24 ? 1 : -1));
-        if(slowFrames>=6){
-          quality*=.82;
-          slowFrames=0;
-          output=null;
-        }
+      if(mobile.matches && !document.hidden){
+        if(gap>250) resetStats();
+        else tune(performance.now()-begin,missed || (!metadata && gap>55),time);
       }
     }
     catch(error){
