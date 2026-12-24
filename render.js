@@ -30,7 +30,32 @@ canvas.after(glitter);
 const glow=glitter.getContext("2d");
 const reduced=matchMedia("(prefers-reduced-motion: reduce)");
 const mobile=matchMedia("(pointer: coarse), (max-width: 760px)");
-const MOBILE_PIXELS=900*1200;
+// Corresponding portrait heights. Other aspect ratios keep the same pixel budget.
+const heights=[1200,1440,1680,1920,2160,2400];
+let tier=0, previousPresented, nextUpgrade=0, samples=0, busy=0, missed=0, healthy=0;
+function resetMeasurements(){
+  samples=busy=missed=healthy=0;
+  previousPresented=undefined;
+}
+function adapt(time,cost,late){
+  busy+=cost;
+  missed+=Number(late);
+  if(++samples<15) return;
+  const average=busy/samples;
+  const overloaded=average>25 || missed>=3;
+  healthy=average<15 && missed===0 ? healthy+1 : 0;
+  samples=busy=missed=0;
+  if(overloaded && tier>0){
+    tier--;
+    nextUpgrade=time+8000;
+  } else if(healthy>=4 && tier<heights.length-1 && time>=nextUpgrade){
+    tier++;
+    nextUpgrade=time+2000;
+  } else return;
+  resetMeasurements();
+  // Rebuild just before painting, so there is no blank frame between sizes.
+  output=null;
+}
 let lastPaint=-Infinity;
 const stars=Array.from({length:84},(_,i)=>({
   side:i%2?1:-1, edge:Math.random(), y:Math.random(),
@@ -86,21 +111,16 @@ function resizeGrid(){
   const trim=localURL ? 0 : Math.round(h*Number(video.dataset.trim || 0));
   const visibleHeight=h-2*trim;
   crop=[0,trim,w,visibleHeight];
-  const fit=Math.min(vw/w,vh/visibleHeight);
-  const area=w*visibleHeight;
-  const scale=mobile.matches
-    ? Math.sqrt(MOBILE_PIXELS/area)
-    : Math.min(Math.max(2.4,fit*devicePixelRatio),Math.sqrt(4200000/area));
+  const scale=heights[tier]*Math.sqrt(.75/(w*visibleHeight));
   const width=Math.max(1,Math.round(w*scale));
   const height=Math.max(1,Math.round(visibleHeight*scale));
-  const cells=mobile.matches ? Math.ceil : Math.round;
-  sample.width=Math.max(1,cells(width/W));
-  sample.height=Math.max(1,cells(height/H));
+  sample.width=Math.max(1,Math.ceil(width/W));
+  sample.height=Math.max(1,Math.ceil(height/H));
   reader.imageSmoothingQuality="high";
   // Keep complete glyphs in the buffer and center the grid on the exact canvas.
   output=ctx.createImageData(sample.width*W,sample.height*H);
-  canvas.width=mobile.matches ? width : output.width;
-  canvas.height=mobile.matches ? height : output.height;
+  canvas.width=width;
+  canvas.height=height;
   output.data.fill(255);
   delays=Float32Array.from({length:sample.width*sample.height},(_,i)=>{
     const x=(i%sample.width+.5)/sample.width-.5;
@@ -110,6 +130,9 @@ function resizeGrid(){
   last=-1;
 }
 function setup(){
+  tier=0;
+  nextUpgrade=performance.now()+2600;
+  resetMeasurements();
   lastPaint=-Infinity;
   resizeGrid();
 }
@@ -192,12 +215,19 @@ function schedule(){
 function frame(time,metadata){
   pending=false;
   if(video.paused) return;
+  const skipped=metadata?.presentedFrames>previousPresented+1;
+  previousPresented=metadata?.presentedFrames;
   const stamp=metadata?.mediaTime ?? video.currentTime;
   const elapsed=metadata && stamp>=last ? (stamp-last)*1000 : time-lastPaint;
   const interval=mobile.matches ? 1000/30-4 : 0;
   if(video.readyState>=2 && last!==stamp && elapsed>=interval){
     try {
+      const begin=performance.now();
+      const gap=time-lastPaint;
+      const measuring=output!==null && !document.hidden && gap<250;
       render(time);
+      if(measuring) adapt(time,performance.now()-begin,skipped || (!metadata && gap>55));
+      else resetMeasurements();
       last=stamp;
       lastPaint=time;
     }
