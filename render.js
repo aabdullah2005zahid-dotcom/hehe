@@ -21,11 +21,62 @@ const levels = Uint8Array.from({length:256}, (_,i) =>
   Math.round(Math.max(0,Math.min(1,(i-9)/223))**.75*(ramp.length-1)));
 let output, delays, start, last, localURL, pending=false;
 
+// Keep the glitter separate from the character grid so it can spill into the margins.
+const glitter=document.createElement("canvas");
+glitter.setAttribute("aria-hidden","true");
+glitter.style.cssText="pointer-events:none;object-fit:fill";
+canvas.after(glitter);
+const glow=glitter.getContext("2d");
+const reduced=matchMedia("(prefers-reduced-motion: reduce)");
+const stars=Array.from({length:84},(_,i)=>({
+  side:i%2?1:-1, edge:Math.random(), y:Math.random(),
+  phase:Math.random(), speed:0.12+Math.random()*.16,
+  radius:i%6===0?6+Math.random()*7:1+Math.random()*2,
+  color:i%3===0?"#ffb5cd":"#ffe2ae"
+}));
+function drawGlitter(t,reveal){
+  const w=glitter.width,h=glitter.height;
+  glow.clearRect(0,0,w,h);
+  if(reduced.matches) return;
+  const half=Math.min(w,h*canvas.width/canvas.height)/2;
+  const unit=Math.min(w,h)/600;
+  glow.globalCompositeOperation="lighter";
+  for(const s of stars){
+    const phase=(s.phase+t*s.speed)%1;
+    const pulse=Math.sin(Math.PI*phase)**3;
+    if(pulse<.04) continue;
+    const distance=s.edge<.64 ? half*(.72+s.edge*.55) :
+      Math.min(half,w*.43)+(w/2-Math.min(half,w*.43))*(s.edge-.64)/.36;
+    const x=w/2+s.side*distance+Math.sin(t*.7+s.y*30)*unit*6;
+    const y=((s.y+1-phase*.14)%1)*h;
+    const r=unit*s.radius*(.45+.55*pulse);
+    glow.globalAlpha=pulse*Math.min(1,reveal*4)*(.66+.34*(1-reveal));
+    const halo=glow.createRadialGradient(x,y,0,x,y,r*2.2);
+    halo.addColorStop(0,s.color+"99");
+    halo.addColorStop(1,s.color+"00");
+    glow.fillStyle=halo;
+    glow.fillRect(x-r*2.2,y-r*2.2,r*4.4,r*4.4);
+    glow.fillStyle=s.color;
+    glow.beginPath();
+    if(s.radius>5){
+      glow.moveTo(x,y-r*1.3);
+      glow.quadraticCurveTo(x+r*.08,y-r*.08,x+r,y);
+      glow.quadraticCurveTo(x+r*.08,y+r*.08,x,y+r*1.3);
+      glow.quadraticCurveTo(x-r*.08,y+r*.08,x-r,y);
+      glow.quadraticCurveTo(x-r*.08,y-r*.08,x,y-r*1.3);
+    } else glow.arc(x,y,r*.55,0,Math.PI*2);
+    glow.fill();
+  }
+}
+
 let crop;
 function resizeGrid(){
   const w=video.videoWidth, h=video.videoHeight;
   if(!w || !h) return;
   const vw=canvas.clientWidth || innerWidth, vh=canvas.clientHeight || innerHeight;
+  const density=Math.min(2,devicePixelRatio,2048/Math.max(vw,vh));
+  glitter.width=Math.round(vw*density);
+  glitter.height=Math.round(vh*density);
   // Remove the top and bottom mattes in the supplied clip before fitting.
   const trim=localURL ? 0 : Math.round(h*Number(video.dataset.trim || 0));
   const visibleHeight=h-2*trim;
@@ -78,6 +129,7 @@ function render(time){
     }
   }
   ctx.putImageData(output,0,0);
+  drawGlitter(video.currentTime,reveal);
 }
 
 function promptUser(label,action){
@@ -134,4 +186,5 @@ document.onkeydown=e=>{
   if(e.code==="Space" && button.hidden){e.preventDefault();canvas.click();}
 };
 promptUser("Start",play);
+
 
