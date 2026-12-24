@@ -30,7 +30,7 @@ canvas.after(glitter);
 const glow=glitter.getContext("2d");
 const reduced=matchMedia("(prefers-reduced-motion: reduce)");
 const mobile=matchMedia("(pointer: coarse), (max-width: 760px)");
-const MOBILE_PIXELS=918000;
+const MOBILE_PIXELS=900*1200;
 let lastPaint=-Infinity;
 const stars=Array.from({length:84},(_,i)=>({
   side:i%2?1:-1, edge:Math.random(), y:Math.random(),
@@ -91,12 +91,16 @@ function resizeGrid(){
   const scale=mobile.matches
     ? Math.sqrt(MOBILE_PIXELS/area)
     : Math.min(Math.max(2.4,fit*devicePixelRatio),Math.sqrt(4200000/area));
-  sample.width=Math.max(1,Math.round(w*scale/W));
-  sample.height=Math.max(1,Math.round(visibleHeight*scale/H));
+  const width=Math.max(1,Math.round(w*scale));
+  const height=Math.max(1,Math.round(visibleHeight*scale));
+  const cells=mobile.matches ? Math.ceil : Math.round;
+  sample.width=Math.max(1,cells(width/W));
+  sample.height=Math.max(1,cells(height/H));
   reader.imageSmoothingQuality="high";
-  canvas.width=sample.width*W;
-  canvas.height=sample.height*H;
-  output=ctx.createImageData(canvas.width,canvas.height);
+  // Keep complete glyphs in the buffer and center the grid on the exact canvas.
+  output=ctx.createImageData(sample.width*W,sample.height*H);
+  canvas.width=mobile.matches ? width : output.width;
+  canvas.height=mobile.matches ? height : output.height;
   output.data.fill(255);
   delays=Float32Array.from({length:sample.width*sample.height},(_,i)=>{
     const x=(i%sample.width+.5)/sample.width-.5;
@@ -143,14 +147,14 @@ function render(time){
       const x0=Math.round((col+.5-size/2)*W+(col-cols/2)*W*.22*depth);
       const y0=Math.round((row+.5-size/2)*H+(row-rows/2)*H*.22*depth);
       const opacity=Math.min(1,t*5)/size;
-      const right=Math.min(canvas.width,x0+Math.round(W*size));
-      const bottom=Math.min(canvas.height,y0+Math.round(H*size));
+      const right=Math.min(output.width,x0+Math.round(W*size));
+      const bottom=Math.min(output.height,y0+Math.round(H*size));
       for(let y=Math.max(0,y0);y<bottom;y++){
         const line=(Math.floor((y-y0)/size)*glyphs.width+level*W)*4+3;
         for(let x=Math.max(0,x0);x<right;x++){
           const a=atlas[line+4*Math.floor((x-x0)/size)]*opacity;
           if(!a) continue;
-          const p=(y*canvas.width+x)*4;
+          const p=(y*output.width+x)*4;
           dst[p]=Math.max(dst[p],3+red*a);
           dst[p+1]=Math.max(dst[p+1],4+green*a);
           dst[p+2]=Math.max(dst[p+2],16+blue*a);
@@ -158,8 +162,8 @@ function render(time){
       }
       continue;
     }
-    let offset=((i/cols|0)*H*canvas.width+i%cols*W)*4;
-    for(let y=0;y<H;y++,offset+=canvas.width*4){
+    let offset=((i/cols|0)*H*output.width+i%cols*W)*4;
+    for(let y=0;y<H;y++,offset+=output.width*4){
       let a=(y*glyphs.width+level*W)*4+3;
       for(let p=offset;p<offset+W*4;p+=4,a+=4){
         const mask=atlas[a];
@@ -169,7 +173,7 @@ function render(time){
       }
     }
   }
-  ctx.putImageData(output,0,0);
+  ctx.putImageData(output,Math.floor((canvas.width-output.width)/2),Math.floor((canvas.height-output.height)/2));
   drawGlitter(video.currentTime,reveal);
 }
 
