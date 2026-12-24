@@ -30,7 +30,7 @@ canvas.after(glitter);
 const glow=glitter.getContext("2d");
 const reduced=matchMedia("(prefers-reduced-motion: reduce)");
 const mobile=matchMedia("(pointer: coarse), (max-width: 760px)");
-const budgets=[300000,510000,850000,1250000,1850000,2750000,4200000];
+const budgets=[336000,560000,850000,1250000,1850000,2750000,4200000];
 let tier=2, ceiling=2, lastPaint=-Infinity, previousFrame;
 let samples=0, misses=0, cost=0, healthy=0, upgradeAfter=0;
 function resetStats(){
