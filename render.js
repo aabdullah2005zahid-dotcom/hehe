@@ -29,7 +29,9 @@ glitter.style.cssText="pointer-events:none;object-fit:fill";
 canvas.after(glitter);
 const glow=glitter.getContext("2d");
 const reduced=matchMedia("(prefers-reduced-motion: reduce)");
-const mobile=matchMedia("(pointer: coarse), (max-width: 760px)");
+// Determine the device once. Resizing a laptop window must never switch quality modes.
+const mobileDevice=matchMedia("(pointer: coarse)").matches &&
+  !matchMedia("(any-pointer: fine)").matches;
 // Corresponding portrait heights. Other aspect ratios keep the same pixel budget.
 const heights=[1200,1440,1680,1920,2160,2400,2700,3000,3324]; // 3:4 up to UHD pixel count
 // Evaluate displayed animation cadence, not skipped callbacks from a 60 fps source.
@@ -38,6 +40,7 @@ function resetMeasurements(){
   samples=busy=duration=stalls=healthy=slow=0;
 }
 function adapt(time,cost,gap){
+  if(!mobileDevice) return;
   samples++;
   duration+=gap;
   busy+=cost;
@@ -75,7 +78,7 @@ function drawGlitter(t,reveal){
   const half=Math.min(w,h*canvas.width/canvas.height)/2;
   const unit=Math.min(w,h)/600;
   glow.globalCompositeOperation="lighter";
-  for(let index=0;index<(mobile.matches?36:stars.length);index++){
+  for(let index=0;index<(mobileDevice?36:stars.length);index++){
     const s=stars[index];
     const phase=(s.phase+t*s.speed)%1;
     const pulse=Math.sin(Math.PI*phase)**3;
@@ -109,14 +112,14 @@ function resizeGrid(){
   const w=video.videoWidth, h=video.videoHeight;
   if(!w || !h) return;
   const vw=canvas.clientWidth || innerWidth, vh=canvas.clientHeight || innerHeight;
-  const density=Math.min(mobile.matches?1.2:2,devicePixelRatio,2048/Math.max(vw,vh));
+  const density=Math.min(mobileDevice?1.2:2,devicePixelRatio,2048/Math.max(vw,vh));
   glitter.width=Math.round(vw*density);
   glitter.height=Math.round(vh*density);
   // Remove the top and bottom mattes in the supplied clip before fitting.
   const trim=localURL ? 0 : Math.round(h*Number(video.dataset.trim || 0));
   const visibleHeight=h-2*trim;
   crop=[0,trim,w,visibleHeight];
-  const scale=heights[tier]*Math.sqrt(.75/(w*visibleHeight));
+  const scale=heights[mobileDevice ? tier : heights.length-1]*Math.sqrt(.75/(w*visibleHeight));
   const width=Math.max(1,Math.round(w*scale));
   const height=Math.max(1,Math.round(visibleHeight*scale));
   sample.width=Math.max(1,Math.ceil(width/W));
@@ -139,7 +142,7 @@ function resizeGrid(){
   last=-1;
 }
 function setup(){
-  tier=mobile.matches ? 0 : 5;
+  tier=mobileDevice ? 0 : heights.length-1;
   nextUpgrade=performance.now()+2600;
   resetMeasurements();
   lastPaint=-Infinity;
@@ -226,17 +229,17 @@ function frame(time,metadata){
   if(video.paused) return;
   const stamp=metadata?.mediaTime ?? video.currentTime;
   const elapsed=metadata && stamp>=last ? (stamp-last)*1000 : time-lastPaint;
-  const interval=mobile.matches ? 1000/30-4 : 0;
+  const interval=mobileDevice ? 1000/30-4 : 0;
   if(video.readyState>=2 && last!==stamp && elapsed>=interval){
     try {
       const begin=performance.now();
       const gap=time-lastPaint;
       // Exclude the introductory zoom, grid allocation and interruptions.
-      const measuring=output!=null && !document.hidden && !video.seeking &&
+      const measuring=mobileDevice && output!=null && !document.hidden && !video.seeking &&
         stamp>=2.65 && gap>0 && gap<250;
       render(time);
       if(measuring) adapt(time,performance.now()-begin,gap);
-      else resetMeasurements();
+      else if(mobileDevice) resetMeasurements();
       last=stamp;
       lastPaint=time;
     }
