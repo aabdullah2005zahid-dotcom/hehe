@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>For You</title>
+  <style>
+    html,body { margin:0; height:100%; background:#030410; color:white; }
+    body { display:grid; place-items:center; font:16px system-ui; }
+    canvas { position:fixed; inset:0; width:100%; height:100%; object-fit:contain; }
+    button { z-index:1; padding:14px 44px; border:1px solid #ffd9e5; border-radius:40px; background:#ffc1d6; color:#281421; font:600 18px system-ui; cursor:pointer; }
+    button:hover { background:#ffdae7; }
+    button:focus-visible { outline:2px solid white; outline-offset:5px; }
+  </style>
+  <script defer src="./render.js"></script>
+</head>
+<body>
+  <!-- Change this path for a different source video. -->
+  <video id="source" src="./source.mp4" data-trim="0.125" playsinline loop preload="auto" hidden></video>
+  <canvas aria-label="Live character video"></canvas>
+  <input hidden type="file" accept="video/*">
+  <button type="button">Start</button>
+</body>
+</html>
+
