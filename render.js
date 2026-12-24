@@ -126,6 +126,10 @@ function resizeGrid(){
   output=ctx.createImageData(sample.width*W,sample.height*H);
   canvas.width=width;
   canvas.height=height;
+  // Center the title in the actual top letterbox, with a small overlay on wide displays.
+  const topGap=Math.max(0,(vh-vw*height/width)/2);
+  const titleSpace=topGap>=48 ? topGap : Math.min(100,Math.max(50,vh*.13));
+  document.documentElement.style.setProperty("--title-space",titleSpace+"px");
   output.data.fill(255);
   delays=Float32Array.from({length:sample.width*sample.height},(_,i)=>{
     const x=(i%sample.width+.5)/sample.width-.5;
@@ -255,7 +259,7 @@ async function play(){
   }
 }
 video.onplaying=()=>{
-  document.body.classList.add("playing");
+  document.body.classList.add("started","playing");
   schedule();
 };
 video.onpause=video.onwaiting=()=>document.body.classList.remove("playing");
@@ -266,6 +270,7 @@ picker.onchange=()=>{
   if(!file) return;
   if(localURL) URL.revokeObjectURL(localURL);
   localURL=URL.createObjectURL(file);
+  document.body.classList.remove("started");
   video.src=localURL;
   picker.value="";
   play();
