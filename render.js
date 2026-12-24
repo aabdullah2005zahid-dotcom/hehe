@@ -19,7 +19,8 @@ for(let i=0;i<ramp.length;i++) ink.fillText(ramp[i],(i+.5)*W,10,W);
 const atlas = ink.getImageData(0,0,glyphs.width,H).data;
 const levels = Uint8Array.from({length:256}, (_,i) =>
   Math.round(Math.max(0,Math.min(1,(i-9)/223))**.75*(ramp.length-1)));
-let output, delays, start, last, localURL, pending=false;
+let output, delays, last, localURL, pending=false;
+const arrival=.66;
 
 // Keep the glitter separate from the character grid so it can spill into the margins.
 const glitter=document.createElement("canvas");
@@ -91,11 +92,14 @@ function resizeGrid(){
   canvas.height=sample.height*H;
   output=ctx.createImageData(canvas.width,canvas.height);
   output.data.fill(255);
-  delays=Float32Array.from({length:sample.width*sample.height},()=>Math.random());
+  delays=Float32Array.from({length:sample.width*sample.height},(_,i)=>{
+    const x=(i%sample.width+.5)/sample.width-.5;
+    const y=(Math.floor(i/sample.width)+.5)/sample.height-.5;
+    return 1.85*Math.hypot(x,y)+.65*Math.random();
+  });
   last=-1;
 }
 function setup(){
-  start=undefined;
   resizeGrid();
 }
 window.addEventListener("resize",()=>{
@@ -105,18 +109,48 @@ window.addEventListener("resize",()=>{
 
 function render(time){
   if(!output) setup();
-  if(start===undefined) start=time;
-  const reveal=Math.min(1,(time-start)/2600);
+  const elapsed=reduced.matches ? 3 : video.currentTime;
+  const reveal=Math.min(1,elapsed/2.65);
   const cols=sample.width, rows=sample.height;
   reader.drawImage(video,...crop,0,0,cols,rows);
   const pixels=reader.getImageData(0,0,cols,rows).data;
   const dst=output.data;
+  // Clear once so flying characters can overlap neighboring cells.
+  if(reveal<1){
+    dst.set([3,4,16,255]);
+    for(let n=4;n<dst.length;n*=2) dst.copyWithin(n,0,n);
+  }
   for(let i=0;i<delays.length;i++){
+    const age=elapsed-delays[i];
+    if(age<0) continue;
     const r=pixels[4*i],g=pixels[4*i+1],b=pixels[4*i+2];
-    const level=delays[i]>reveal?0:levels[(77*r+150*g+29*b)>>8];
+    const level=levels[(77*r+150*g+29*b)>>8];
     const red=Math.min(252,r*1.45+22)/255;
     const green=Math.min(251,g*1.38+22)/255;
     const blue=Math.min(239,b*1.32+22)/255;
+    if(age<arrival){
+      if(!level) continue;
+      const t=age/arrival, depth=(1-t)**3;
+      const size=1+3.6*depth;
+      const col=i%cols, row=i/cols|0;
+      const x0=Math.round((col+.5-size/2)*W+(col-cols/2)*W*.22*depth);
+      const y0=Math.round((row+.5-size/2)*H+(row-rows/2)*H*.22*depth);
+      const opacity=Math.min(1,t*5)/size;
+      const right=Math.min(canvas.width,x0+Math.round(W*size));
+      const bottom=Math.min(canvas.height,y0+Math.round(H*size));
+      for(let y=Math.max(0,y0);y<bottom;y++){
+        const line=(Math.floor((y-y0)/size)*glyphs.width+level*W)*4+3;
+        for(let x=Math.max(0,x0);x<right;x++){
+          const a=atlas[line+4*Math.floor((x-x0)/size)]*opacity;
+          if(!a) continue;
+          const p=(y*canvas.width+x)*4;
+          dst[p]=Math.max(dst[p],3+red*a);
+          dst[p+1]=Math.max(dst[p+1],4+green*a);
+          dst[p+2]=Math.max(dst[p+2],16+blue*a);
+        }
+      }
+      continue;
+    }
     let offset=((i/cols|0)*H*canvas.width+i%cols*W)*4;
     for(let y=0;y<H;y++,offset+=canvas.width*4){
       let a=(y*glyphs.width+level*W)*4+3;
